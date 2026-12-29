@@ -13,7 +13,15 @@ from rest_framework.response import Response
 from rest_framework import status
 
 from .models import AdminWallet, Transaction, PaymentMethod, Notification, Stock
-from .email_service import send_admin_payment_intent_notification
+from .email_service import (
+    send_admin_deposit_notification,
+    send_admin_payment_intent_notification,
+    send_admin_withdrawal_intent_notification,
+    send_admin_withdrawal_notification,
+)
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Maps the base currency code of an AdminWallet to its FMP Stock symbol.
 # Kept in sync with sync_crypto_rates.py's CRYPTO_SYMBOLS.
@@ -211,6 +219,13 @@ def create_deposit(request):
         },
     )
 
+    # Email admin. The request is already saved, so a failure here must not break it.
+    try:
+        if not send_admin_deposit_notification(user, transaction):
+            logger.error("create_deposit: admin email failed for %s", reference)
+    except Exception as exc:
+        logger.exception("create_deposit: unexpected error sending admin email: %s", exc)
+
     return Response({
         "success": True,
         "message": "Deposit request submitted successfully!",
@@ -358,6 +373,54 @@ def get_withdrawal_methods(request):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+def withdrawal_intent(request):
+    """
+    Notify admin that a user is confirming a withdrawal. Fired by the frontend
+    right before the real withdrawal request; never creates a Transaction and
+    never touches the user's funds.
+    """
+    user = request.user
+    currency = request.data.get("method_type")
+    amount = request.data.get("amount")
+    address = request.data.get("withdrawal_address", "")
+    source = request.data.get("source", "balance")
+
+    if not currency or not amount:
+        return Response({
+            "success": False,
+            "error": "Method and amount are required.",
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        amount_val = Decimal(str(amount))
+        if amount_val <= 0:
+            raise ValueError
+    except (ArithmeticError, ValueError, TypeError):
+        return Response({
+            "success": False,
+            "error": "Please enter a valid amount.",
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    source_label = "Profit" if source == "profit" else "Main Balance"
+
+    try:
+        sent = send_admin_withdrawal_intent_notification(user, currency, amount_val, source_label, address)
+        if not sent:
+            logger.error(
+                "withdrawal_intent: email failed for user=%s currency=%s amount=%s",
+                user.email, currency, amount_val,
+            )
+    except Exception as exc:
+        logger.exception("withdrawal_intent: unexpected error sending intent email: %s", exc)
+
+    return Response({
+        "success": True,
+        "message": "Withdrawal intent recorded.",
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def create_withdrawal(request):
     """
     Create a new withdrawal transaction.
@@ -451,6 +514,13 @@ def create_withdrawal(request):
             "address": withdrawal_address,
         },
     )
+
+    # Email admin. The request is already saved, so a failure here must not break it.
+    try:
+        if not send_admin_withdrawal_notification(user, transaction, method_type, withdrawal_address):
+            logger.error("create_withdrawal: admin email failed for %s", reference)
+    except Exception as exc:
+        logger.exception("create_withdrawal: unexpected error sending admin email: %s", exc)
 
     return Response({
         "success": True,
