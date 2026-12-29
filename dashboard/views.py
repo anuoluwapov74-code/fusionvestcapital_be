@@ -1371,6 +1371,22 @@ def edit_user_trade(request, user_id, trade_id):
 
 
 @admin_required
+def delete_user_trade(request, user_id, trade_id):
+    """Delete a direct trade for a user. Just removes the row —
+    does not touch the user's balance or profit columns."""
+    viewed_user = get_object_or_404(CustomUser, id=user_id)
+    trade = get_object_or_404(UserCopyTraderHistory, id=trade_id, user=viewed_user, trader__isnull=True)
+    if request.method == 'POST':
+        trade.delete()
+        messages.success(request, f'Trade {trade.reference} deleted.')
+        return redirect('dashboard:user_trade_detail', user_id=viewed_user.id)
+    return render(request, 'dashboard/delete_user_trade.html', {
+        'trade': trade,
+        'viewed_user': viewed_user,
+    })
+
+
+@admin_required
 def bulk_add_user_trade(request):
     """
     Add the same trade to multiple selected users at once.

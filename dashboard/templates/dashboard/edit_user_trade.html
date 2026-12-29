@@ -105,6 +105,10 @@
                     class="w-full sm:w-auto px-6 py-3 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200 transition text-center">
                     Cancel
                 </a>
+                <a href="{% url 'dashboard:delete_user_trade' viewed_user.id trade.id %}"
+                    class="w-full sm:w-auto px-6 py-3 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 transition text-center">
+                    Delete Trade
+                </a>
             </div>
         </form>
     </div>
